@@ -28,14 +28,17 @@ Designed for experimentation on consumer GPUs, including the NVIDIA GTX 1650 (4 
 
 ## Requirements
 
-- Python 3.10+
-- PyTorch 2.4+ (CUDA-enabled build recommended for NVIDIA GPUs)
+- Python 3.10+ (Python 3.13 supported)
+- PyTorch 2.14.1 with CUDA 13.0 (the requirements install a CUDA-enabled build; CPU fallback is supported)
+- NumPy 2.1+
 - A recent version of `tokenizers` supporting `DecodeStream` for streaming
 
-Install PyTorch using the instructions at https://pytorch.org/get-started/locally/ for your platform and CUDA environment, then install the tokenizer library:
+Create an isolated environment and install the dependencies:
 
 ```bash
-pip install -U tokenizers
+py -3.13 -m venv .venv
+.venv\Scripts\python -m pip install -U pip
+.venv\Scripts\python -m pip install -r requirements.txt
 ```
 
 Check GPU availability:
@@ -87,9 +90,12 @@ Training reports mean token-level training and validation loss. The tokenizer is
 ```bash
 python generate.py "Once upon a time" --tokens 200
 python generate.py "Однажды в тихом лесу" --tokens 200 --temperature 0.7
+python generate.py "Однажды в тихом лесу" --tokens 200 --speak
 ```
 
 Use a prompt in a language represented in your training corpus. The model continues text rather than answering instructions like a chat assistant.
+On Windows, `--speak` reads the generated text aloud with the Microsoft Pavel Russian voice. Pavel must be installed as a Windows speech voice; text output remains enabled.
+Speech is queued in period-terminated chunks as tokens are generated, and the final remaining chunk is spoken when generation ends even if it has no period. Playback runs alongside generation and may continue after text generation finishes. `--no-stream` only suppresses token-by-token console output; speech still streams.
 
 ```bash
 python generate.py "Однажды" --tokens 200 --top-k 40 --top-p 0.95 --repetition-penalty 1.0 --no-stream
@@ -103,6 +109,7 @@ python generate.py "Однажды" --tokens 200 --top-k 40 --top-p 0.95 --repet
 | `--top-p` | 0.95 | Nucleus sampling threshold; 1 disables filtering |
 | `--repetition-penalty` | 1.1 | Penalty for recent tokens; 1 disables it |
 | `--no-stream` | off | Print the complete decoded text at the end |
+| `--speak` | off | Read the result aloud using Windows Russian text-to-speech |
 
 ## Checkpoints and resuming
 
