@@ -15,9 +15,21 @@ class TextChunkDataset(Dataset):
         self.n = math.ceil((len(ids)-1)/max_seq_len)
     def __len__(self): return self.n
     def __getitem__(self, i):
-        chunk = self.ids[i*max_seq_len:i*max_seq_len+max_seq_len+1]
-        chunk = chunk + [self.pad]*(max_seq_len+1-len(chunk))
-        return torch.tensor(chunk[:-1]), torch.tensor(chunk[1:])
+        chunk = self.ids[i*max_seq_len:i*max_seq_len+max_seq_len+1].long()
+        chunk = torch.cat([chunk, chunk.new_full((max_seq_len+1-len(chunk),), self.pad)])
+        return chunk[:-1], chunk[1:]
+
+def encode_corpus(tok, text, chunk=1<<20):
+    # One encode() of the whole corpus needs ~120x its size in RAM (370 MB -> ~44 GB).
+    # Encode ~1M-character pieces cut after a newline and keep ids as a compact int32 tensor.
+    pieces, i = [], 0
+    while i < len(text):
+        j = text.find('\n', i+chunk); j = len(text) if j < 0 else j+1
+        pieces.append(text[i:j]); i = j
+    out = []
+    for k in range(0, len(pieces), 16):
+        out += [torch.tensor(e.ids, dtype=torch.int32) for e in tok.encode_batch(pieces[k:k+16])]
+    return torch.cat(out) if out else torch.zeros(0, dtype=torch.int32)
 
 def save(obj, path):
     tmp = path.with_suffix('.tmp')
@@ -44,14 +56,17 @@ def main():
     if None in (pad,bos,eos): raise ValueError('Use the new tokenizer')
     raw = (BASE/'book.txt').read_bytes()
     signature = hashlib.sha256(raw+(BASE/'book-tokenizer.json').read_bytes()).hexdigest()
-    ids = tok.encode(raw.decode('utf-8')).ids
+    ids = encode_corpus(tok, raw.decode('utf-8')); del raw
+    print('Corpus tokens:', len(ids), flush=True)
     if len(ids)<512: raise ValueError('Corpus too short for validation')
-    if pad in ids: raise ValueError('Corpus contains reserved PAD token')
+    if bool((ids==pad).any()): raise ValueError('Corpus contains reserved PAD token')
     cut = int(len(ids)*0.9)
+    edge = lambda t: torch.tensor([t], dtype=torch.int32)
     # Hold out contiguous text; no overlapping training/validation windows.
-    train_ds = TextChunkDataset([bos]+ids[:cut]+[eos],pad)
+    train_ds = TextChunkDataset(torch.cat([edge(bos),ids[:cut],edge(eos)]),pad)
     n_batches = math.ceil(len(train_ds)/a.batch_size)
-    val = DataLoader(TextChunkDataset([bos]+ids[cut:]+[eos],pad),batch_size=a.batch_size)
+    val = DataLoader(TextChunkDataset(torch.cat([edge(bos),ids[cut:],edge(eos)]),pad),batch_size=a.batch_size)
+    del ids
     model = SimpleDecoderLM(tok.get_vocab_size()).to(device)
     opt = torch.optim.AdamW(model.parameters(),lr=a.lr,weight_decay=.01)
     scaler = torch.amp.GradScaler('cuda',enabled=amp)

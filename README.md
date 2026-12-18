@@ -86,6 +86,23 @@ If CUDA runs out of memory, try `--batch-size 8 --accum 8` or the defaults. All 
 
 Training reports mean token-level training and validation loss. The tokenizer is fitted on the entire corpus in this implementation, so validation is not completely independent of tokenizer training.
 
+### Optional: add Russian Wikipedia to the corpus
+
+`prepare_wiki.py` writes `book2.txt`, a cleaned random sample of Russian Wikipedia articles (Hugging Face `wikimedia/wikipedia`, snapshot `20231101.ru`, CC BY-SA): stress marks, non-breaking spaces, empty template brackets, reference sections, headings, lists and disambiguation pages are removed. The whole of ruwiki is about 8-9 GB of text; one shard gives about 1.1 GB.
+
+```bash
+pip install pyarrow
+python prepare_wiki.py --mb 300
+```
+
+Put your own text first: validation uses the last 10 % of `book.txt`, so the Wikipedia part becomes the validation set and all of your text is used for training:
+
+```bash
+mv book.txt book_orig.txt && cat book_orig.txt book2.txt > book.txt      # Windows: copy /b book_orig.txt + book2.txt book.txt
+```
+
+The corpus is tokenized in pieces and kept as an int32 tensor, so RAM use is about 10x the corpus size, not ~120x.
+
 ### 4. Generate text
 
 ```bash
